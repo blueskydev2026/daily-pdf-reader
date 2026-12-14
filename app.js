@@ -78,8 +78,12 @@ const state = {
   documentTabs: [],
   activeDocumentKey: "",
   splitDocumentKey: "",
+  splitActivePane: "primary",
+  splitSwitching: false,
   splitPage: 1,
   splitScale: 1,
+  splitWheelDelta: 0,
+  splitFit: "width",
   splitRenderToken: 0,
   comparePending: false,
   syncSplitPages: true,
@@ -262,7 +266,16 @@ function wireEvents() {
     const close = event.target.closest("[data-close-document]");
     if (close) { closeDocumentTab(close.dataset.closeDocument); return; }
     const tab = event.target.closest("[data-document-tab]");
-    if (tab && tab.dataset.documentTab !== state.activeDocumentKey) switchDocument(tab.dataset.documentTab);
+    if (!tab) return;
+    if (!$('splitPane').hidden && tab.dataset.documentTab === state.splitDocumentKey) activateSplitDocument();
+    else if (tab.dataset.documentTab === state.activeDocumentKey) return;
+    else switchDocument(tab.dataset.documentTab);
+  });
+  $("primaryPane")?.addEventListener("click", () => {
+    if (!$('splitPane').hidden && state.splitActivePane !== "primary") activateSplitDocument("primary");
+  });
+  $("splitPane")?.addEventListener("click", () => {
+    if (!$('splitPane').hidden && state.splitActivePane !== "secondary") activateSplitDocument("secondary");
   });
   $("splitViewBtn")?.addEventListener("click", () => {
     if (!state.pdf) return;
@@ -271,23 +284,17 @@ function wireEvents() {
     if (state.splitDocumentKey) openSplitView();
     else { state.comparePending = true; ui.fileInput.value = ""; ui.fileInput.click(); }
   });
-  $("splitDocumentSelect")?.addEventListener("change", (event) => {
-    state.splitDocumentKey = event.target.value;
-    state.splitPage = 1;
-    renderSplitPane();
-  });
-  $("splitOpenFile")?.addEventListener("click", () => { state.comparePending = true; });
-  $("closeSplitView")?.addEventListener("click", closeSplitView);
-  $("splitPrevPage")?.addEventListener("click", () => moveSplitPage(-1));
-  $("splitNextPage")?.addEventListener("click", () => moveSplitPage(1));
-  $("splitZoomOut")?.addEventListener("click", () => { state.splitScale = clamp(state.splitScale - 0.15, 0.5, 2.5); renderSplitPane(); });
-  $("splitZoomIn")?.addEventListener("click", () => { state.splitScale = clamp(state.splitScale + 0.15, 0.5, 2.5); renderSplitPane(); });
   $("splitSyncBtn")?.addEventListener("click", (event) => {
     state.syncSplitPages = !state.syncSplitPages;
     event.currentTarget.setAttribute("aria-pressed", String(state.syncSplitPages));
-    event.currentTarget.textContent = `סנכרון עמודים: ${state.syncSplitPages ? "פעיל" : "כבוי"}`;
-    if (state.syncSplitPages) { state.splitPage = state.currentPage; renderSplitPane(); }
+    event.currentTarget.textContent = state.syncSplitPages ? "סנכרון פעיל" : "סנכרון כבוי";
+    event.currentTarget.title = state.syncSplitPages ? "כבה סנכרון עמודים" : "סנכרן את העמודים בשני המסמכים";
+    if (state.syncSplitPages) {
+      state.splitPage = state.currentPage;
+      renderSplitPane();
+    }
   });
+  $("splitPageContainer")?.addEventListener("wheel", onSplitPaneWheel, { passive: false });
 
   ["dragenter", "dragover"].forEach((name) => {
     ui.dropZone.addEventListener(name, (event) => {
@@ -307,7 +314,7 @@ function wireEvents() {
   });
 
   $("firstPage").addEventListener("click", () => goToPage(1));
-  $("lastPage").addEventListener("click", () => goToPage(state.pageCount));
+  $("lastPage").addEventListener("click", () => goToPage(activeViewerPageCount()));
   ui.pageInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter") goToPage(Number(ui.pageInput.value));
   });
@@ -318,9 +325,9 @@ function wireEvents() {
     goToPage(Number(ui.pageSlider.value));
   });
 
-  const setZoomFromPercent = debounce((percent) => setScale(percent / 100), 80);
-  $("zoomIn").addEventListener("click", () => setScale(state.scale + 0.15));
-  $("zoomOut").addEventListener("click", () => setScale(state.scale - 0.15));
+  const setZoomFromPercent = debounce((percent) => setActiveScale(percent / 100), 80);
+  $("zoomIn").addEventListener("click", () => setActiveScale(activeViewerScale() + 0.15));
+  $("zoomOut").addEventListener("click", () => setActiveScale(activeViewerScale() - 0.15));
   ui.zoomSlider?.addEventListener("input", () => {
     ui.zoomInput.value = ui.zoomSlider.value;
     setZoomFromPercent(Number(ui.zoomSlider.value));
@@ -328,7 +335,7 @@ function wireEvents() {
   ui.zoomInput?.addEventListener("change", () => {
     const percent = clamp(Number(ui.zoomInput.value) || 100, 35, 350);
     ui.zoomInput.value = String(Math.round(percent));
-    setScale(percent / 100);
+    setActiveScale(percent / 100);
   });
   ui.zoomInput?.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
@@ -336,8 +343,8 @@ function wireEvents() {
       ui.zoomInput.blur();
     }
   });
-  $("fitWidth").addEventListener("click", () => fitTo("width"));
-  $("fitPage").addEventListener("click", () => fitTo("page"));
+  $("fitWidth").addEventListener("click", () => fitActiveViewer("width"));
+  $("fitPage").addEventListener("click", () => fitActiveViewer("page"));
   $("fullscreenBtn").addEventListener("click", () => document.documentElement.requestFullscreen?.());
   $("toggleSidebar").addEventListener("click", () => {
     state.mobileSidebarPrepared = true;
@@ -406,7 +413,8 @@ function wireEvents() {
   $("searchBtn").addEventListener("click", search);
   ui.searchInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
-      if (state.search.term === ui.searchInput.value.trim() && state.search.hits.length) {
+      const searchState = state.search;
+      if (searchState.term === ui.searchInput.value.trim() && searchState.hits.length) {
         moveSearch(event.shiftKey ? -1 : 1);
       } else {
         search();
@@ -961,6 +969,7 @@ async function openFile(file, options = {}) {
   documentTab.pdf = state.pdf;
   state.meta = loadMeta();
   state.currentPage = clamp(switching ? documentTab.page || state.meta.readingPosition || 1 : state.meta.readingPosition || 1, 1, state.pageCount);
+  if (state.splitDocumentKey && state.syncSplitPages) state.splitPage = state.currentPage;
   rememberRecentPage(state.currentPage, state.meta.readingOffset || 0, false);
   state.search = { term: "", hits: [], index: -1 };
   state.outline = { items: [], type: "loading", loading: true };
@@ -1003,12 +1012,13 @@ function renderDocumentTabs() {
   const bar = $("documentTabs");
   if (!bar) return;
   bar.replaceChildren();
+  const selectedKey = state.activeDocumentKey;
   state.documentTabs.forEach((tab) => {
     const item = document.createElement("div"); item.className = "document-tab";
     const activate = document.createElement("button"); activate.type = "button"; activate.className = "document-tab-activate";
     activate.dataset.documentTab = tab.key; activate.setAttribute("role", "tab");
-    activate.setAttribute("aria-selected", String(tab.key === state.activeDocumentKey));
-    activate.classList.toggle("active", tab.key === state.activeDocumentKey);
+    activate.setAttribute("aria-selected", String(tab.key === selectedKey));
+    activate.classList.toggle("active", tab.key === selectedKey);
     activate.textContent = tab.file?.name || "מסמך PDF"; activate.title = tab.file?.name || "מסמך PDF"; activate.dir = "auto";
     const close = document.createElement("button"); close.type = "button"; close.className = "document-tab-close";
     close.dataset.closeDocument = tab.key; close.textContent = "×"; close.title = `סגור ${tab.file?.name || "מסמך"}`; close.setAttribute("aria-label", `סגור כרטיסייה ${tab.file?.name || "מסמך"}`);
@@ -1016,8 +1026,18 @@ function renderDocumentTabs() {
   });
   document.querySelector(".workspace")?.classList.toggle("has-tabs", state.documentTabs.length > 0);
   $("splitViewBtn").disabled = !state.pdf;
-  $("splitViewBtn").textContent = $("splitPane").hidden ? "תצוגה מפוצלת" : "סגור תצוגה מפוצלת";
-  renderSplitDocumentOptions();
+  const splitOpen = !$("splitPane").hidden;
+  $("splitViewBtn").setAttribute("aria-pressed", String(splitOpen));
+  const splitHint = splitOpen
+    ? "סגור תצוגה מפוצלת"
+    : state.documentTabs.length > 1 ? "הצג מסמך פתוח לצד המסמך הנוכחי" : "פתח מסמך נוסף להשוואה";
+  $("splitViewBtn").dataset.tooltip = `תצוגה מפוצלת: ${splitHint}`;
+  $("splitViewBtn").setAttribute("aria-label", splitOpen ? "סגור תצוגה מפוצלת" : "תצוגה מפוצלת");
+  const syncButton = $("splitSyncBtn");
+  syncButton.hidden = !splitOpen;
+  syncButton.textContent = state.syncSplitPages ? "סנכרון פעיל" : "סנכרון כבוי";
+  syncButton.title = state.syncSplitPages ? "כבה סנכרון עמודים" : "סנכרן את העמודים בשני המסמכים";
+  syncButton.setAttribute("aria-pressed", String(state.syncSplitPages));
 }
 
 function syncReadingModeButtons() {
@@ -1025,6 +1045,7 @@ function syncReadingModeButtons() {
 }
 
 function switchDocument(key) {
+  if (!$("splitPane").hidden && key === state.splitDocumentKey) return activateSplitDocument();
   state.documentSwitchQueue = state.documentSwitchQueue.catch(() => {}).then(async () => {
     const target = state.documentTabs.find((tab) => tab.key === key);
     if (!target || key === state.activeDocumentKey) return;
@@ -1043,7 +1064,7 @@ async function closeDocumentTab(key) {
   state.documentTabs[index].bytes = null;
   const wasActive = key === state.activeDocumentKey;
   state.documentTabs.splice(index, 1);
-  if (state.splitDocumentKey === key || state.documentTabs.length < 2) closeSplitView();
+  if (state.splitDocumentKey === key || key === state.activeDocumentKey || state.documentTabs.length < 2) closeSplitView();
   if (wasActive) {
     const next = state.documentTabs[Math.min(index, state.documentTabs.length - 1)];
     if (next) await switchDocument(next.key);
@@ -1061,39 +1082,137 @@ async function closeDocumentTab(key) {
 }
 
 function openSplitView() {
+  state.splitActivePane = "primary";
+  $("primaryPane").append(ui.reader);
+  $("splitPane").append($("splitPageContainer"));
+  $("splitPageContainer").hidden = false;
   $("splitPane").hidden = false;
   $("documentViewArea").classList.add("split-active");
+  $("documentViewArea").classList.remove("split-focused");
   renderDocumentTabs();
-  renderSplitDocumentOptions();
   if (state.syncSplitPages) state.splitPage = state.currentPage;
-  requestAnimationFrame(() => { fitTo(state.fit); renderSplitPane(); });
+  else state.splitPage = state.documentTabs.find((tab) => tab.key === state.splitDocumentKey)?.page || 1;
+  const splitTab = state.documentTabs.find((tab) => tab.key === state.splitDocumentKey);
+  state.splitScale = splitTab?.scale || 1;
+  requestAnimationFrame(() => {
+    fitTo('width');
+    renderSplitPane();
+    fitSplitViewer(splitTab?.fit === 'custom' ? 'width' : splitTab?.fit || 'width');
+  });
 }
 
 function closeSplitView() {
   state.splitRenderToken += 1;
+  $("primaryPane").append(ui.reader);
+  $("splitPageContainer").remove();
   state.splitDocumentKey = "";
+  state.splitActivePane = "primary";
   $("splitPane").hidden = true;
-  $("documentViewArea").classList.remove("split-active");
-  $("splitPageContainer").replaceChildren();
+  $("documentViewArea").classList.remove("split-active", "split-focused");
   renderDocumentTabs();
-  requestAnimationFrame(() => fitTo(state.fit));
+  const previewContainer = document.createElement("div");
+  previewContainer.className = "split-page-container inactive-document-preview";
+  previewContainer.id = "splitPageContainer";
+  previewContainer.hidden = true;
+  $("primaryPane").append(previewContainer);
+  previewContainer.addEventListener("wheel", onSplitPaneWheel, { passive: false });
+  requestAnimationFrame(() => {
+    if (state.fit !== "custom") fitTo(state.fit);
+  });
 }
 
-function renderSplitDocumentOptions() {
-  const select = $("splitDocumentSelect");
-  if (!select) return;
-  const choices = state.documentTabs.filter((tab) => tab.key !== state.activeDocumentKey);
-  select.replaceChildren();
-  choices.forEach((tab) => {
-    const option = document.createElement("option"); option.value = tab.key; option.textContent = tab.file?.name || "מסמך PDF"; option.dir = "auto";
-    option.selected = tab.key === state.splitDocumentKey; select.append(option);
-  });
-  if (!choices.some((tab) => tab.key === state.splitDocumentKey)) {
-    state.splitDocumentKey = $("splitPane").hidden ? "" : choices[0]?.key || "";
+async function activateSplitDocument(targetPane = null) {
+  if ($("splitPane").hidden || !state.splitDocumentKey || state.splitDocumentKey === state.activeDocumentKey || state.splitSwitching) return;
+  targetPane ||= state.splitActivePane === "primary" ? "secondary" : "primary";
+  if (targetPane === state.splitActivePane) return;
+  const previousKey = state.activeDocumentKey;
+  const nextKey = state.splitDocumentKey;
+  const previousTab = state.documentTabs.find((tab) => tab.key === previousKey);
+  const nextTab = state.documentTabs.find((tab) => tab.key === nextKey);
+  if (!previousTab || !nextTab) return;
+
+  state.splitSwitching = true;
+  saveActiveDocumentSnapshot();
+  state.splitDocumentKey = previousKey;
+  state.splitPage = state.syncSplitPages ? state.currentPage : previousTab.page || state.currentPage;
+  state.splitScale = previousTab.scale || state.scale;
+  try {
+    await renderSplitPane();
+    const previousPane = state.splitActivePane === "primary" ? $("primaryPane") : $("splitPane");
+    const nextPane = targetPane === "primary" ? $("primaryPane") : $("splitPane");
+    const previewContainer = $("splitPageContainer");
+    previousPane.append(previewContainer);
+    nextPane.append(ui.reader);
+    state.splitActivePane = targetPane;
+    $("documentViewArea").classList.toggle("split-focused", targetPane === "secondary");
+    await openFile(nextTab.file, { remember: false, switching: true });
+    renderDocumentTabs();
+  } catch (error) {
+    console.warn("Could not activate comparison document:", error);
+    announce("לא ניתן להפעיל את המסמך הזה.");
+  } finally {
+    state.splitSwitching = false;
   }
-  select.value = state.splitDocumentKey;
-  select.hidden = !choices.length;
-  $("splitOpenFile").hidden = choices.length > 0;
+}
+
+function activeViewerScale() {
+  return state.scale;
+}
+
+function activeViewerPageCount() {
+  return state.pageCount;
+}
+
+async function setActiveScale(scale) {
+  return setScale(scale);
+}
+
+async function fitActiveViewer(kind) {
+  return fitTo(kind);
+}
+
+async function fitSplitViewer(kind) {
+  const tab = state.documentTabs.find((item) => item.key === state.splitDocumentKey);
+  if (!tab) return;
+  const pdf = tab.pdf || await pdfjsLib.getDocument({ data: tab.bytes.slice(0), ...PDF_LOAD_OPTIONS }).promise;
+  tab.pdf = pdf;
+  const page = await pdf.getPage(state.splitPage);
+  const viewport = page.getViewport({ scale: 1 });
+  const container = $('splitPageContainer');
+  const width = Math.max(100, container.clientWidth - 28);
+  const height = Math.max(100, container.clientHeight - 28);
+  const scaleW = width / viewport.width;
+  const scaleH = height / viewport.height;
+  state.splitScale = clamp(kind === 'page' ? Math.min(scaleW, scaleH) : scaleW, 0.35, 3.5);
+  tab.scale = state.splitScale;
+  tab.fit = kind;
+  state.splitFit = kind;
+  await renderSplitPane();
+  updateStatus();
+}
+
+function focusPrimaryDocument() {
+  if (state.splitActivePane !== "primary") return activateSplitDocument("primary");
+}
+
+function onSplitPaneWheel(event) {
+  if ($("splitPane").hidden || event.ctrlKey || event.metaKey) return;
+  const delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+  if (!delta) return;
+  const pageContainer = $('splitPageContainer');
+  const canScrollWithinPage = pageContainer.scrollHeight > pageContainer.clientHeight + 2;
+  if (canScrollWithinPage) {
+    const atTop = pageContainer.scrollTop <= 1;
+    const atBottom = pageContainer.scrollTop + pageContainer.clientHeight >= pageContainer.scrollHeight - 1;
+    if ((delta < 0 && !atTop) || (delta > 0 && !atBottom)) return;
+  }
+  event.preventDefault();
+  state.splitWheelDelta += delta;
+  const threshold = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 28 : 1;
+  if (Math.abs(state.splitWheelDelta) < threshold) return;
+  const direction = state.splitWheelDelta > 0 ? 1 : -1;
+  state.splitWheelDelta = 0;
+  goToPage(state.splitPage + direction, { _viewer: "split" });
 }
 
 async function renderSplitPane() {
@@ -1102,30 +1221,34 @@ async function renderSplitPane() {
   const container = $("splitPageContainer");
   container.replaceChildren();
   if (!tab) {
-    const empty = document.createElement("div"); empty.className = "split-empty"; empty.textContent = "פתח PDF נוסף כדי להציג שני מסמכים זה לצד זה.";
-    container.append(empty); $("splitPageLabel").textContent = "—"; return;
+    const empty = document.createElement("div"); empty.className = "split-empty"; empty.textContent = "פתח מסמך נוסף כדי להשוות בין שני מסמכים.";
+    container.append(empty);
+    return;
   }
   try {
     const pdf = tab.pdf || await pdfjsLib.getDocument({ data: tab.bytes.slice(0), ...PDF_LOAD_OPTIONS }).promise;
     tab.pdf = pdf;
+    tab.pageCount = pdf.numPages;
     state.splitPage = clamp(state.splitPage, 1, pdf.numPages);
     const page = await pdf.getPage(state.splitPage);
     if (token !== state.splitRenderToken) return;
     const baseViewport = page.getViewport({ scale: 1 });
-    const scale = clamp((container.clientWidth - 28) / baseViewport.width, 0.35, 2.5) * state.splitScale;
+    const scale = clamp(state.splitScale || (container.clientWidth - 28) / baseViewport.width, 0.35, 3.5);
     const viewport = page.getViewport({ scale });
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
     canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
     canvas.style.width = `${viewport.width}px`; canvas.style.height = `${viewport.height}px`;
     canvas.setAttribute("aria-label", `${tab.file.name}, עמוד ${state.splitPage}`);
-    container.append(canvas);
+    const pageWrap = document.createElement("div");
+    pageWrap.className = "split-page-wrap";
+    pageWrap.append(canvas);
+    container.append(pageWrap);
     await page.render({ canvasContext: context, viewport }).promise;
     if (token !== state.splitRenderToken) return;
-    $("splitDocumentName").textContent = tab.file.name;
-    $("splitPageLabel").textContent = `עמוד ${state.splitPage} / ${pdf.numPages}`;
-    $("splitPrevPage").disabled = state.splitPage <= 1;
-    $("splitNextPage").disabled = state.splitPage >= pdf.numPages;
+    $("splitPane").setAttribute("aria-label", `${tab.file.name}, עמוד ${state.splitPage}`);
+    paintSearchHits();
+    updateStatus();
   } catch (error) {
     if (token !== state.splitRenderToken) return;
     console.warn("Could not render comparison PDF:", error);
@@ -1133,14 +1256,11 @@ async function renderSplitPane() {
   }
 }
 
-function moveSplitPage(delta) {
-  state.splitPage += delta;
-  renderSplitPane();
-}
-
 function syncSplitPageFromPrimary() {
   if (!state.syncSplitPages || !state.splitDocumentKey) return;
   state.splitPage = state.currentPage;
+  const splitTab = state.documentTabs.find((tab) => tab.key === state.splitDocumentKey);
+  if (splitTab) splitTab.page = state.currentPage;
   renderSplitPane();
 }
 
@@ -2560,9 +2680,10 @@ function searchContext(text, match, term) {
 function renderSearchResults() {
   const list = $("searchResults");
   if (!list) return;
+  const searchState = state.search;
   list.replaceChildren();
-  if (!state.search.hits.length) {
-    if (state.search.term) {
+  if (!searchState.hits.length) {
+    if (searchState.term) {
       const empty = document.createElement("div");
       empty.className = "outline-empty";
       empty.textContent = "לא נמצאו תוצאות.";
@@ -2570,22 +2691,22 @@ function renderSearchResults() {
     }
     return;
   }
-  state.search.hits.slice(0, 80).forEach((hit, index) => {
+  searchState.hits.slice(0, 80).forEach((hit, index) => {
     const row = document.createElement("div");
-    row.className = `search-result${index === state.search.index ? " active" : ""}`;
+    row.className = `search-result${index === searchState.index ? " active" : ""}`;
     const jump = document.createElement("button");
     jump.type = "button";
     jump.dataset.searchResult = String(index);
-    jump.textContent = `עמוד ${hit.page} · ${hit.snippet || state.search.term}`;
+    jump.textContent = `עמוד ${hit.page} · ${hit.snippet || searchState.term}`;
     jump.dir = "auto";
     jump.title = `קפוץ לתוצאה בעמוד ${hit.page}`;
     row.append(jump);
     list.append(row);
   });
-  if (state.search.hits.length > 80) {
+  if (searchState.hits.length > 80) {
     const more = document.createElement("div");
     more.className = "outline-empty";
-    more.textContent = `מוצגות 80 מתוך ${state.search.hits.length} תוצאות. אפשר לעבור ביניהן בחצים.`;
+    more.textContent = `מוצגות 80 מתוך ${searchState.hits.length} תוצאות. אפשר לעבור ביניהן בחצים.`;
     list.append(more);
   }
 }
@@ -3394,6 +3515,29 @@ function renderRecentPagesMenu() {
 }
 
 async function goToPage(pageNo, options = {}) {
+  if (options._syncFromSplit) {
+    if (!state.pdf) return;
+    state.currentPage = clamp(Math.round(pageNo), 1, state.pageCount);
+    await render();
+    updateStatus();
+    return;
+  }
+  const splitTab = options._viewer === "split"
+    ? state.documentTabs.find((tab) => tab.key === state.splitDocumentKey) || null
+    : null;
+  if (splitTab) {
+    const pdf = splitTab.pdf || await pdfjsLib.getDocument({ data: splitTab.bytes.slice(0), ...PDF_LOAD_OPTIONS }).promise;
+    splitTab.pdf = pdf;
+    splitTab.pageCount = pdf.numPages;
+    state.splitPage = clamp(Math.round(pageNo), 1, pdf.numPages);
+    splitTab.page = state.splitPage;
+    if (state.syncSplitPages) {
+      await goToPage(state.splitPage, { ...options, _viewer: "primary", _syncFromSplit: true });
+    }
+    await renderSplitPane();
+    updateStatus();
+    return;
+  }
   if (!state.pdf) return;
   const { offset = 0, save = true, scroll = true } = options;
   state.currentPage = clamp(Math.round(pageNo), 1, state.pageCount);
@@ -3457,7 +3601,7 @@ function onReaderWheel(event) {
   const direction = state.pageWheelDelta > 0 ? 1 : -1;
   state.pageWheelDelta = 0;
   state.pageWheelLockedUntil = now + 180;
-  goToPage(state.currentPage + direction, { offset: 0 });
+  goToPage(state.currentPage + direction, { offset: 0, _viewer: "primary" });
 }
 
 function syncSinglePageWheel() {
@@ -3521,11 +3665,19 @@ function getVisibleReadingPosition() {
 }
 
 function updateStatus() {
+  const activePage = state.currentPage;
+  const activePageCount = state.pageCount;
+  const activeScale = state.scale;
+  const activeFit = state.fit;
   ui.reader.classList.toggle("empty-file-target", !state.pdf);
   $("recentDocuments")?.closest(".recent-documents")?.classList.toggle("is-hidden", Boolean(state.pdf));
-  ui.pageInput.value = state.currentPage || 1;
-  ui.pageTotal.textContent = `/ ${state.pageCount || 0}`;
-  const zoomPercent = Math.round(state.scale * 100);
+  ui.pageInput.value = activePage || 1;
+  ui.pageTotal.textContent = `/ ${activePageCount || 0}`;
+  if (ui.pageSlider) {
+    ui.pageSlider.max = String(Math.max(1, activePageCount));
+    ui.pageSlider.value = String(activePage || 1);
+  }
+  const zoomPercent = Math.round(activeScale * 100);
   if (ui.zoomSlider) {
     const min = Number(ui.zoomSlider.min) || 35;
     const max = Number(ui.zoomSlider.max) || 350;
@@ -3539,8 +3691,8 @@ function updateStatus() {
   if (ui.zoomLabel) {
     ui.zoomLabel.textContent = `${zoomPercent}%`;
   }
-  $("fitWidth")?.classList.toggle("active", state.fit === "width");
-  $("fitPage")?.classList.toggle("active", state.fit === "page");
+  $("fitWidth")?.classList.toggle("active", activeFit === "width");
+  $("fitPage")?.classList.toggle("active", activeFit === "page");
   const savePositionButton = $("savePosition");
   const hasSavedPosition = Number(state.meta.savedReadingPosition) > 0;
   const savePositionText = savePositionButton?.querySelector("span:not(.action-icon):not(.saved-position-indicator)");
@@ -3566,16 +3718,16 @@ function updateStatus() {
   );
   ui.recentPagesButton?.toggleAttribute("disabled", !state.pdf);
   renderRecentPagesMenu();
-  const progress = state.pageCount ? (state.currentPage / state.pageCount) * 100 : 0;
+  const progress = activePageCount ? (activePage / activePageCount) * 100 : 0;
   if (ui.pageSlider) {
     ui.pageSlider.min = "1";
-    ui.pageSlider.max = String(Math.max(1, state.pageCount || 1));
-    ui.pageSlider.value = String(clamp(state.currentPage || 1, 1, state.pageCount || 1));
-    ui.pageSlider.disabled = !state.pdf || state.pageCount <= 1;
+    ui.pageSlider.max = String(Math.max(1, activePageCount || 1));
+    ui.pageSlider.value = String(clamp(activePage || 1, 1, activePageCount || 1));
+    ui.pageSlider.disabled = !activePageCount || activePageCount <= 1;
     ui.pageSlider.style.setProperty("--slider-progress", `${progress}%`);
   }
-  const atStart = !state.pdf || state.currentPage <= 1;
-  const atEnd = !state.pdf || state.currentPage >= state.pageCount;
+  const atStart = !activePageCount || activePage <= 1;
+  const atEnd = !activePageCount || activePage >= activePageCount;
   ["firstPage"].forEach((id) => {
     const button = $(id);
     if (button) button.disabled = atStart;

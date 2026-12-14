@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "קורא PDF יומי",
   "short_name": "PDF יומי",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "קורא PDF עברי עם כרטיסיות מסמכים, תצוגה מפוצלת, חיפוש בהקשר ותוכן עניינים אוטומטי.",
   "minimum_chrome_version": "109",
   "icons": {

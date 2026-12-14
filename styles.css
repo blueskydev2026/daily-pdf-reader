@@ -1742,8 +1742,18 @@ summary.panel-title::-webkit-details-marker {
 .recent-document strong { display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; font-size: 13px; font-weight: 600; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .recent-document small { flex: 0 0 auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
 
-.document-tabs { display: flex; align-items: stretch; gap: 5px; min-width: 0; overflow-x: auto; padding: 7px 12px 0; background: #f0f3f6; border-bottom: 1px solid var(--line); }
+.document-tab-bar { display: flex; align-items: stretch; gap: 8px; min-width: 0; padding: 0 12px 6px; background: #f0f3f6; border-bottom: 1px solid var(--line); }
+.document-tab-bar:has(.document-tabs:empty) { display: none; }
+.document-tabs { display: flex; flex: 1 1 auto; align-items: stretch; gap: 5px; min-width: 0; overflow-x: auto; padding: 7px 0 0; }
 .document-tabs:empty { display: none; }
+.split-view-toggle { display: grid; flex: 0 0 38px; place-items: center; align-self: center; width: 38px; min-width: 38px; min-height: 34px; margin-top: 5px; padding: 0; border-radius: 8px; color: var(--muted); }
+.split-view-toggle::after { position: absolute; z-index: 50; inset-block-start: calc(100% + 6px); inset-inline-end: 0; width: max-content; max-width: 230px; padding: 6px 9px; border-radius: 7px; background: #17212b; color: #fff; content: attr(data-tooltip); font-size: 11px; font-weight: 500; line-height: 1.4; opacity: 0; pointer-events: none; transform: translateY(-3px); transition: opacity .14s ease, transform .14s ease; }
+.split-view-toggle { position: relative; }
+.split-view-toggle:hover::after, .split-view-toggle:focus-visible::after { opacity: 1; transform: translateY(0); }
+.split-view-toggle:hover:not(:disabled) { color: var(--accent-strong); background: var(--accent-soft); }
+.split-view-toggle[aria-pressed="true"] { border-color: #99d8d0; background: var(--accent-soft); color: var(--accent-strong); }
+.split-view-toggle:disabled { opacity: .48; }
+.split-view-icon { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
 .document-tab { display: flex; align-items: center; min-width: 130px; max-width: 260px; overflow: hidden; background: #e6eaef; border: 1px solid #dbe1e8; border-bottom: 0; border-radius: 9px 9px 0 0; }
 .document-tab:has([aria-selected="true"]) { background: #fff; border-color: #d6dee7; }
 .document-tab-activate { min-width: 0; flex: 1; overflow: hidden; border: 0; border-radius: 0; background: transparent; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
@@ -1752,22 +1762,27 @@ summary.panel-title::-webkit-details-marker {
 .document-tab-close:hover { background: #fee2e2; color: #b91c1c; }
 .document-view-area { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; }
 .document-view-area.split-active { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.document-view-area > .reader { min-width: 0; }
-.split-pane { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; border-right: 1px solid var(--line); background: #eef2f5; }
+.reader-pane { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; }
+.reader-pane > .reader,
+.reader-pane > .split-page-container { grid-area: 1 / 1; width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.reader-pane > .split-page-container[hidden] { display: none; }
+.split-pane { border-right: 1px solid var(--line); background: #eef2f5; }
 .split-pane[hidden] { display: none; }
-.split-pane-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 7px; background: #fff; border-bottom: 1px solid var(--line); }
-.split-pane-toolbar select { flex: 1 1 140px; min-width: 100px; }
-.split-pane-toolbar button, .split-open-file { min-height: 32px; padding: 0 8px; font-size: 12px; }
-.split-open-file { display: inline-flex; align-items: center; cursor: pointer; color: var(--accent-strong); white-space: nowrap; }
-.split-document-name { padding: 5px 10px; overflow: hidden; background: #f8fafc; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.split-sync-toggle { flex: 0 0 auto; min-height: 30px; margin: 5px 0 0; padding: 0 10px; border-radius: 8px; color: var(--muted); font-size: 12px; }
+.split-sync-toggle[aria-pressed="true"] { border-color: #b8ded9; background: #effaf8; color: var(--accent-strong); font-weight: 700; }
+.split-sync-toggle:hover { border-color: #99d8d0; background: var(--accent-soft); }
+.document-view-area.split-active:not(.split-focused) #primaryPane { box-shadow: inset 0 0 0 2px rgba(13,148,136,.2); }
+.document-view-area.split-active.split-focused #splitPane { box-shadow: inset 0 0 0 2px rgba(13,148,136,.2); }
+.reader-pane { transition: box-shadow .12s ease; }
 .split-page-container { display: flex; justify-content: center; align-items: flex-start; min-width: 0; min-height: 0; overflow: auto; padding: 14px; }
-.split-page-container canvas { max-width: 100%; height: auto; background: #fff; box-shadow: 0 4px 18px rgba(15,23,42,.15); }
+.split-page-wrap { position: relative; flex: 0 0 auto; }
+.split-page-container canvas { display: block; height: auto; background: #fff; box-shadow: 0 4px 18px rgba(15,23,42,.15); }
 .split-empty { margin: auto; padding: 24px; color: var(--muted); text-align: center; }
 
 @media (max-width: 900px) {
   .document-view-area.split-active { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
   .split-pane { border-right: 0; border-top: 1px solid var(--line); }
-  .document-tabs { min-height: 38px; }
+  .document-tab-bar { min-height: 38px; }
 }
 
 .empty-actions {
@@ -2085,7 +2100,7 @@ dialog::backdrop {
   .app-shell { grid-template-columns: 1fr; }
   .document-view-area.split-active { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
   .split-pane { border-right: 0; border-top: 1px solid var(--line); }
-  .document-tabs { min-height: 38px; }
+  .document-tab-bar { min-height: 38px; }
   .sidebar {
     position: fixed;
     inset: 0 0 0 auto;
