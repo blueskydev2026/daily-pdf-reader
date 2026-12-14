@@ -13,6 +13,15 @@ const PDF_LOAD_OPTIONS = {
   useSystemFonts: false
 };
 const SESSION_FILE_KEY = "daily-pdf-reader:active-file";
+const TIP_KEY = "daily-pdf-reader:tips-v1";
+const RATING_KEY = "daily-pdf-reader:rating-v1";
+const QUICK_TIPS = [
+  ["חיפוש בתוך המסמך", "פתחו את החיפוש בסרגל הצד כדי לאתר מילה ולעבור בין התוצאות."],
+  ["שמרו את המקום", "סימנייה או שמירת מיקום עוזרות לחזור בדיוק לנקודה שבה עצרתם."],
+  ["סמנו והוסיפו", "בחרו כלי הדגשה או הוסיפו טקסט וחתימה; המקור נשאר ללא שינוי עד ייצוא."],
+  ["הכירו את מצבי הקריאה", "נסו גלילה רציפה, עמוד יחיד או מצב ספר לפי סוג המסמך."],
+  ["שמרו עותק משלכם", "כפתור שמירת PDF מייצא עותק חדש עם ההוספות שלכם."]
+];
 const FILE_DB_NAME = "daily-pdf-reader-files";
 const FILE_STORE_NAME = "files";
 const WEB_APP_URL = normalizeWebAppUrl(globalThis.DAILY_PDF_READER_WEB_APP_URL);
@@ -75,6 +84,36 @@ const state = {
   mobileRailDrag: null,
   mobileSidebarPrepared: false
 };
+
+function initGentlePrompts() {
+  const tip = (key, fallback) => { try { return { ...fallback, ...JSON.parse(localStorage.getItem(key) || "{}") }; } catch { return fallback; } };
+  const progress = tip(TIP_KEY, { index: 0, dismissed: false });
+  const rating = tip(RATING_KEY, { shown: false, dismissed: false, seconds: 0 });
+  const card = $("tipCard");
+  const renderTip = () => {
+    if (progress.dismissed || progress.index >= QUICK_TIPS.length || !state.pdf) { card.hidden = true; return; }
+    $("tipProgress").textContent = `טיפ ${progress.index + 1} מתוך ${QUICK_TIPS.length}`;
+    $("tipTitle").textContent = QUICK_TIPS[progress.index][0];
+    $("tipText").textContent = QUICK_TIPS[progress.index][1]; card.hidden = false;
+  };
+  const saveProgress = () => localStorage.setItem(TIP_KEY, JSON.stringify(progress));
+  $("nextTip").addEventListener("click", () => { if ($("dismissTips").checked) progress.dismissed = true; else progress.index++; saveProgress(); renderTip(); });
+  $("closeTip").addEventListener("click", () => { progress.dismissed = true; saveProgress(); renderTip(); });
+  const ratingUrl = globalThis.chrome?.runtime?.id ? "https://chromewebstore.google.com/detail/cekeilfomidjbcimdbhhkemckiapgcfh?hl=he" : "";
+  $("rateExtension").href = "https://chromewebstore.google.com/detail/cekeilfomidjbcimdbhhkemckiapgcfh/reviews?hl=he";
+  const closeRating = () => { rating.dismissed = true; localStorage.setItem(RATING_KEY, JSON.stringify(rating)); $("ratingCard").hidden = true; };
+  $("closeRating").addEventListener("click", closeRating); $("dismissRating").addEventListener("click", closeRating);
+  $("rateExtension").addEventListener("click", () => { rating.shown = true; localStorage.setItem(RATING_KEY, JSON.stringify(rating)); $("ratingCard").hidden = true; });
+  window.setInterval(() => {
+    if (!state.pdf || document.hidden || rating.shown || rating.dismissed) return;
+    rating.seconds++;
+    if (rating.seconds >= 60) { rating.shown = true; localStorage.setItem(RATING_KEY, JSON.stringify(rating)); $("ratingCard").hidden = false; }
+    else if (rating.seconds % 10 === 0) localStorage.setItem(RATING_KEY, JSON.stringify(rating));
+  }, 1000);
+  window.addEventListener("storage", renderTip);
+  window.addEventListener("daily-pdf-reader:file-opened", renderTip);
+  window.setTimeout(renderTip, 1000);
+}
 
 removeTopInstallButton();
 
@@ -188,6 +227,7 @@ const TOUR_STEPS = [
 const saveScrollMeta = debounce(() => saveMeta(false), 200);
 
 wireEvents();
+initGentlePrompts();
 prepareMobileSidebar();
 initProfileControls();
 registerPwa();
@@ -858,6 +898,7 @@ async function openFile(file, options = {}) {
   buildOutline();
   await fitTo("width");
   renderBookmarks();
+  window.dispatchEvent(new Event("daily-pdf-reader:file-opened"));
 }
 
 function fingerprintForFile(file) {

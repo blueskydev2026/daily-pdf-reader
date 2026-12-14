@@ -1897,6 +1897,15 @@ dialog::backdrop {
   background: var(--accent-strong);
 }
 
+.gentle-card { position: fixed; z-index: 70; inset-inline-end: 18px; bottom: 18px; width: min(340px, calc(100vw - 36px)); display: grid; gap: 8px; padding: 17px; border: 1px solid #dbe3ee; border-radius: 14px; color: #172033; background: #fff; box-shadow: 0 8px 30px #0f172a24; }
+.gentle-card[hidden] { display: none; }
+.gentle-card p { margin: 0; color: #596579; line-height: 1.5; }
+.gentle-card small { color: var(--accent-strong); font-weight: 700; }
+.gentle-card label { display: flex; align-items: center; gap: 7px; font-size: 13px; color: #596579; }
+.gentle-close { position: absolute; inset-inline-start: 8px; top: 7px; border: 0; background: transparent; font-size: 20px; }
+.gentle-action { justify-self: start; border: 0; border-radius: 8px; padding: 8px 14px; color: white; background: var(--accent); font: inherit; text-decoration: none; cursor: pointer; }
+.rating-card > button:last-child { justify-self: start; border: 0; padding: 5px; color: #596579; background: transparent; cursor: pointer; }
+
 .print-dialog {
   width: min(650px, calc(100vw - 24px));
   padding: 22px;
