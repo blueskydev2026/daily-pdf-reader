@@ -1026,14 +1026,6 @@ summary.panel-title::-webkit-details-marker {
   user-select: none;
 }
 
-.toolbar-more { position: relative; }
-.toolbar-more > summary { cursor: pointer; list-style: none; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font: inherit; }
-.toolbar-more > summary::-webkit-details-marker { display: none; }
-.toolbar-more[open] { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.toolbar-more[open] > summary { background: var(--accent-soft); }
-.active-tool-status { align-self: center; color: #526174; font-size: 12px; white-space: nowrap; }
-.continue-reading { margin-top: 8px; }
-
 .mobile-side-rail.is-dragging {
   cursor: grabbing;
   user-select: none;
@@ -1511,10 +1503,6 @@ summary.panel-title::-webkit-details-marker {
   border-color: rgba(37, 99, 235, .5);
   box-shadow: 0 0 0 2px rgba(37, 99, 235, .12);
 }
-
-.field-box.selected { cursor: move; }
-.field-box.selected:not(:focus-within) { border-color: rgba(13, 148, 136, .55); }
-.field-box.selected .field-content { cursor: text; }
 
 .field-box.note-field {
   min-width: 120px;

@@ -125,7 +125,6 @@
         <span><span class="drop-icon"><svg><use href="#icon-file-plus"></use></svg></span> פתח או גרור PDF לכאן</span>
         <small>הסימניות, ההדגשות והמיקום נשמרים בדפדפן</small>
       </label>
-      <button class="open-drop continue-reading" id="continueReading" type="button" hidden></button>
       <input id="fileInput" type="file" accept="application/pdf,.pdf">
 
       <section class="panel nav-panel">
@@ -161,7 +160,7 @@
         </summary>
         <div class="search-body">
           <div class="search-row">
-            <input id="searchInput" placeholder="חיפוש טקסט (F או Ctrl+F)" title="קיצור: F או Ctrl+F">
+            <input id="searchInput" placeholder="חיפוש טקסט">
             <button class="icon-btn small" id="searchBtn" title="חפש" aria-label="חפש"><svg><use href="#icon-search"></use></svg></button>
           </div>
           <div class="search-options">
@@ -244,8 +243,7 @@
 
     <main class="workspace">
       <header class="toolbar">
-        <div class="active-tool-status" id="activeToolStatus" role="status" aria-live="polite">כלי פעיל: גרירה</div>
-        <div class="tool-group primary-tools">
+        <div class="tool-group">
           <button id="toggleSidebar" title="הצג או הסתר את סרגל הצד" aria-label="הצג או הסתר סרגל צד">☰</button>
           <div class="segmented fit-segmented" aria-label="התאמת תצוגה">
             <button id="fitWidth" class="active" title="התאם את העמוד לרוחב החלון" aria-label="התאם לרוחב עמוד">רוחב עמוד</button>
@@ -276,8 +274,7 @@
           <button data-tool="pan" class="active" title="גרור את המסמך לתנועה" aria-label="כלי גרירה">גרירה</button>
         </div>
 
-        <details class="toolbar-more tool-group">
-          <summary>עוד כלים</summary>
+        <div class="tool-group">
           <div class="dropdown action-dropdown" id="screenshotDropdown">
             <button id="screenshotBtn" aria-haspopup="true" aria-expanded="false" title="פתח אפשרויות לשמירת עמוד, חלון התצוגה או קטע מסומן כתמונה" aria-label="שמור כתמונה: בחר אם לשמור עמוד מלא, חלון תצוגה או קטע מסומן">שמור כתמונה</button>
             <div class="dropdown-menu" id="screenshotMenu" role="menu" hidden>
@@ -298,16 +295,15 @@
             </div>
           </div>
           <button id="clearAnnotationsBtn" title="מחק את כל ההוספות מהמסמך" aria-label="נקה הוספות">נקה הוספות</button>
-        </details>
+        </div>
       </header>
 
       <div class="reader" id="reader">
         <div class="empty-state" id="emptyState">
-          <strong>פותחים וממשיכים לקרוא</strong>
-          <span>פתח PDF חדש, או המשך מהמקום שבו עצרת. המיקום והסימניות נשמרים בדפדפן.</span>
+          <strong>קורא PDF עברי, מהיר ונוח לשימוש יומיומי</strong>
+          <span>פתח קובץ כדי להתחיל. אפשר לבחור טקסט ולהעתיק, לקרוא ברצף או כספר, לסמן, למלא שדות ולחתום.</span>
           <div class="empty-actions">
             <label class="empty-action primary" for="fileInput">פתח PDF</label>
-            <button type="button" class="empty-action" id="continueReadingEmpty" hidden>המשך לקרוא</button>
             <button type="button" class="empty-action" id="emptyTourGuide">סיור קצר</button>
           </div>
         </div>

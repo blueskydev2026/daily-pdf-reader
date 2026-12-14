@@ -166,19 +166,6 @@ const ui = {
   recentPagesMenu: $("recentPagesMenu")
 };
 
-function updateContinueReading() {
-  let fingerprint = "";
-  try { fingerprint = sessionStorage.getItem(SESSION_FILE_KEY) || ""; } catch {}
-  const available = Boolean(fingerprint && !state.pdf);
-  for (const item of [$("continueReading"), $("continueReadingEmpty")]) {
-    if (!item) continue;
-    item.hidden = !available;
-    if (available) item.textContent = "המשך לקרוא את הקובץ האחרון";
-  }
-}
-$("continueReading")?.addEventListener("click", restoreActiveSessionFile);
-$("continueReadingEmpty")?.addEventListener("click", restoreActiveSessionFile);
-
 const TOUR_STEPS = [
   {
     target: "#dropZone",
@@ -323,8 +310,6 @@ function wireEvents() {
       document.querySelectorAll("[data-tool]").forEach((btn) => btn.classList.remove("active"));
       button.classList.add("active");
       state.tool = nextTool;
-      document.body.dataset.activeTool = nextTool;
-      updateStatus();
       stopScreenshotSelection();
       if (state.tool === "signature" && !wasSignatureTool) {
         state.signatureSessionId = crypto.randomUUID();
@@ -447,16 +432,6 @@ function wireEvents() {
     showInsertActionMenu(event);
   });
   window.addEventListener("keydown", (event) => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
-      event.preventDefault(); ui.searchInput?.focus(); ui.searchInput?.select(); return;
-    }
-    const typing = isTypingTarget(event.target);
-    if (!typing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === "f") {
-      event.preventDefault(); ui.searchInput?.focus(); ui.searchInput?.select(); return;
-    }
-    if (!typing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === "ArrowRight" || event.key === "ArrowLeft") && state.mode === "single") {
-      event.preventDefault(); goToPage(state.currentPage + (event.key === "ArrowRight" ? -1 : 1)); return;
-    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") {
       event.preventDefault();
       openPrintDialog();
@@ -1358,27 +1333,6 @@ function renderAnnotationsForPage(pageNo) {
       state.selectedFieldId = item.id;
       markSelectedField(pageNo);
       event.stopPropagation();
-      if (event.button !== 0 || event.target.closest(".field-content, .field-menu, .field-menu-button")) return;
-      event.preventDefault();
-      field.setPointerCapture(event.pointerId);
-      const startX = event.clientX;
-      const startY = event.clientY;
-      const itemX = item.x;
-      const itemY = item.y;
-      const move = (moveEvent) => {
-        item.x = clamp(itemX + (moveEvent.clientX - startX) / record.viewport.width, 0, Math.max(0, 1 - item.w));
-        item.y = clamp(itemY + (moveEvent.clientY - startY) / record.viewport.height, 0, Math.max(0, 1 - item.h));
-        setNormRect(field, item, record.viewport.width, record.viewport.height);
-      };
-      const finish = () => {
-        field.removeEventListener("pointermove", move);
-        field.removeEventListener("pointerup", finish);
-        field.removeEventListener("pointercancel", finish);
-        saveMeta();
-      };
-      field.addEventListener("pointermove", move);
-      field.addEventListener("pointerup", finish);
-      field.addEventListener("pointercancel", finish);
     });
     field.classList.toggle("selected", state.selectedFieldId === item.id);
     setNormRect(field, item, w, h);
@@ -3260,10 +3214,6 @@ function getVisibleReadingPosition() {
 
 function updateStatus() {
   ui.reader.classList.toggle("empty-file-target", !state.pdf);
-  updateContinueReading();
-  const toolLabels = { pan: "גרירה", select: "בחירה", highlight: "הדגשה", signature: "חתימה", text: "טקסט", note: "הערה" };
-  const toolStatus = $("activeToolStatus");
-  if (toolStatus) toolStatus.textContent = `כלי פעיל: ${toolLabels[state.tool] || "בחירה"} · Esc לביטול`;
   ui.pageInput.value = state.currentPage || 1;
   ui.pageTotal.textContent = `/ ${state.pageCount || 0}`;
   const zoomPercent = Math.round(state.scale * 100);
@@ -4326,7 +4276,6 @@ function startSignatureAtPlacement({ pageNo, x, y }) {
   const record = state.renderedPages.get(pageNo);
   if (!record) return;
   state.tool = "signature";
-  document.body.dataset.activeTool = "signature";
   state.signatureSessionId = crypto.randomUUID();
   document.querySelectorAll("[data-tool]").forEach((btn) => btn.classList.remove("active"));
   const widthPx = clamp(record.viewport.width * 0.42, 260, 380);
@@ -4358,8 +4307,6 @@ function setTransientInsertTool(tool) {
     removeEmptySignatureDraft(previousSignatureSessionId);
   }
   state.tool = tool;
-  document.body.dataset.activeTool = tool;
-  updateStatus();
   state.signatureSessionId = null;
   document.querySelectorAll("[data-tool]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tool === tool);
