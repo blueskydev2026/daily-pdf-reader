@@ -172,6 +172,7 @@
             <span id="searchCount">0/0</span>
             <button class="icon-btn small" id="nextResult" title="תוצאה הבאה" aria-label="תוצאה הבאה"><svg><use href="#icon-chevron-down"></use></svg></button>
           </div>
+          <div id="searchResults" class="search-results" aria-label="תוצאות חיפוש"></div>
         </div>
       </details>
 
@@ -182,6 +183,12 @@
           <span>הוסף סימניה לעמוד הנוכחי</span>
         </button>
         <div class="bookmark-list" id="bookmarkList"></div>
+      </section>
+
+      <section class="panel notebook-panel">
+        <div class="panel-title">מחברת למסמך</div>
+        <div class="notebook-actions"><button type="button" id="addNoteToNotebook" disabled>שמור קטע נבחר</button><button type="button" id="exportNotebook" disabled>ייצא מחברת</button></div>
+        <div id="notebookList" class="notebook-list"><div class="outline-empty">שמור קטעים חשובים מתוך תוצאות החיפוש.</div></div>
       </section>
 
       <details class="panel autofill-panel">
@@ -307,6 +314,7 @@
             <button type="button" class="empty-action" id="emptyTourGuide">סיור קצר</button>
           </div>
         </div>
+        <section class="recent-documents" aria-label="מסמכים אחרונים"><strong>מסמכים אחרונים</strong><div id="recentDocuments" class="recent-document-list"><span>המסמכים נשמרים במכשיר הזה בלבד.</span></div></section>
         <div class="pages" id="pages"></div>
       </div>
     </main>
