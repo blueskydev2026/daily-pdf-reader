@@ -74,7 +74,16 @@ const state = {
   insertMenuPlacement: null,
   toolbarDrag: null,
   mobileRailDrag: null,
-  mobileSidebarPrepared: false
+  mobileSidebarPrepared: false,
+  documentTabs: [],
+  activeDocumentKey: "",
+  splitDocumentKey: "",
+  splitPage: 1,
+  splitScale: 1,
+  splitRenderToken: 0,
+  comparePending: false,
+  syncSplitPages: true,
+  documentSwitchQueue: Promise.resolve()
 };
 
 function initRatingPrompt() {
@@ -223,8 +232,61 @@ function wireEvents() {
   initMobileRailDrag();
 
   ui.fileInput.addEventListener("change", (event) => {
-    const [file] = event.target.files;
-    if (file && isPdfFile(file)) openFile(file);
+    const files = [...event.target.files].filter(isPdfFile);
+    const [file] = files;
+    if (!file) return;
+    if (state.comparePending) {
+      state.comparePending = false;
+      const primaryKey = state.activeDocumentKey;
+      openFile(file).then(async () => {
+        const compareKey = state.activeDocumentKey;
+        if (primaryKey && primaryKey !== compareKey) await switchDocument(primaryKey);
+        state.splitDocumentKey = compareKey;
+        openSplitView();
+      }).catch((error) => { console.warn("Could not open comparison PDF:", error); announce("לא ניתן לפתוח את קובץ ההשוואה הזה."); });
+    } else files.reduce((queue, nextFile) => queue.then(() => openFile(nextFile)).catch((error) => {
+      console.warn("Could not open selected PDF:", error);
+      announce(`לא ניתן לפתוח את ${nextFile.name}.`);
+    }), Promise.resolve());
+    event.target.value = "";
+  });
+  ui.fileInput.addEventListener("cancel", () => { state.comparePending = false; });
+  $("recentDocumentsToggle")?.addEventListener("click", (event) => {
+    const list = $("recentDocuments");
+    list.hidden = !list.hidden;
+    event.currentTarget.setAttribute("aria-expanded", String(!list.hidden));
+    event.currentTarget.querySelector(".recent-documents-caret").textContent = list.hidden ? "▾" : "▴";
+  });
+
+  $("documentTabs")?.addEventListener("click", (event) => {
+    const close = event.target.closest("[data-close-document]");
+    if (close) { closeDocumentTab(close.dataset.closeDocument); return; }
+    const tab = event.target.closest("[data-document-tab]");
+    if (tab && tab.dataset.documentTab !== state.activeDocumentKey) switchDocument(tab.dataset.documentTab);
+  });
+  $("splitViewBtn")?.addEventListener("click", () => {
+    if (!state.pdf) return;
+    if (state.splitDocumentKey) { closeSplitView(); return; }
+    state.splitDocumentKey = state.documentTabs.find((tab) => tab.key !== state.activeDocumentKey)?.key || "";
+    if (state.splitDocumentKey) openSplitView();
+    else { state.comparePending = true; ui.fileInput.value = ""; ui.fileInput.click(); }
+  });
+  $("splitDocumentSelect")?.addEventListener("change", (event) => {
+    state.splitDocumentKey = event.target.value;
+    state.splitPage = 1;
+    renderSplitPane();
+  });
+  $("splitOpenFile")?.addEventListener("click", () => { state.comparePending = true; });
+  $("closeSplitView")?.addEventListener("click", closeSplitView);
+  $("splitPrevPage")?.addEventListener("click", () => moveSplitPage(-1));
+  $("splitNextPage")?.addEventListener("click", () => moveSplitPage(1));
+  $("splitZoomOut")?.addEventListener("click", () => { state.splitScale = clamp(state.splitScale - 0.15, 0.5, 2.5); renderSplitPane(); });
+  $("splitZoomIn")?.addEventListener("click", () => { state.splitScale = clamp(state.splitScale + 0.15, 0.5, 2.5); renderSplitPane(); });
+  $("splitSyncBtn")?.addEventListener("click", (event) => {
+    state.syncSplitPages = !state.syncSplitPages;
+    event.currentTarget.setAttribute("aria-pressed", String(state.syncSplitPages));
+    event.currentTarget.textContent = `סנכרון עמודים: ${state.syncSplitPages ? "פעיל" : "כבוי"}`;
+    if (state.syncSplitPages) { state.splitPage = state.currentPage; renderSplitPane(); }
   });
 
   ["dragenter", "dragover"].forEach((name) => {
@@ -294,6 +356,7 @@ function wireEvents() {
       document.querySelectorAll("[data-mode]").forEach((btn) => btn.classList.remove("active"));
       button.classList.add("active");
       state.mode = button.dataset.mode;
+      saveActiveDocumentSnapshot();
       syncSinglePageWheel();
       normalizeBookStart();
       if (state.mode.startsWith("book")) {
@@ -301,6 +364,7 @@ function wireEvents() {
       } else {
         render();
       }
+      saveActiveDocumentSnapshot();
     });
   });
 
@@ -440,6 +504,19 @@ function wireEvents() {
     showInsertActionMenu(event);
   });
   window.addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Tab" && state.documentTabs.length > 1) {
+      event.preventDefault();
+      const index = state.documentTabs.findIndex((tab) => tab.key === state.activeDocumentKey);
+      const direction = event.shiftKey ? -1 : 1;
+      const next = (index + direction + state.documentTabs.length) % state.documentTabs.length;
+      switchDocument(state.documentTabs[next].key);
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "w" && state.activeDocumentKey && !isTypingTarget(event.target)) {
+      event.preventDefault();
+      closeDocumentTab(state.activeDocumentKey);
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") {
       event.preventDefault();
       openPrintDialog();
@@ -487,6 +564,7 @@ function wireEvents() {
   window.addEventListener("resize", debounce(() => {
     prepareMobileSidebar();
     fitTo(state.fit);
+    if (!$("splitPane").hidden) renderSplitPane();
     if (!ui.tourOverlay.hidden) positionTourStep();
   }, 150));
 }
@@ -856,18 +934,33 @@ function isPdfFile(file) {
 }
 
 async function openFile(file, options = {}) {
-  const { remember = true } = options;
+  const { remember = true, switching = false } = options;
+  if (state.file) saveActiveDocumentSnapshot();
+  const key = fingerprintForFile(file);
+  let documentTab = state.documentTabs.find((tab) => tab.key === key);
+  if (!documentTab) {
+    documentTab = { key, file, bytes: null, pdf: null, page: 1, mode: state.mode, fit: "width", scale: 1 };
+    state.documentTabs.push(documentTab);
+  }
+  state.activeDocumentKey = key;
+  documentTab.file = file;
+  if (switching) {
+    state.mode = documentTab.mode || "continuous";
+    state.fit = documentTab.fit || "width";
+  }
   stopScreenshotSelection();
   state.file = file;
-  state.fileBytes = await file.arrayBuffer();
-  state.pdf = await pdfjsLib.getDocument({
+  state.fileBytes = switching && documentTab.bytes ? documentTab.bytes : await file.arrayBuffer();
+  state.pdf = switching && documentTab.pdf ? documentTab.pdf : await pdfjsLib.getDocument({
     data: state.fileBytes.slice(0),
     ...PDF_LOAD_OPTIONS
   }).promise;
   state.pageCount = state.pdf.numPages;
-  state.fingerprint = fingerprintForFile(file);
+  state.fingerprint = key;
+  documentTab.bytes = state.fileBytes;
+  documentTab.pdf = state.pdf;
   state.meta = loadMeta();
-  state.currentPage = clamp(state.meta.readingPosition || 1, 1, state.pageCount);
+  state.currentPage = clamp(switching ? documentTab.page || state.meta.readingPosition || 1 : state.meta.readingPosition || 1, 1, state.pageCount);
   rememberRecentPage(state.currentPage, state.meta.readingOffset || 0, false);
   state.search = { term: "", hits: [], index: -1 };
   state.outline = { items: [], type: "loading", loading: true };
@@ -876,13 +969,178 @@ async function openFile(file, options = {}) {
   ui.emptyState.hidden = true;
   ui.reader.classList.remove("empty-file-target");
   renderOutline();
+  syncReadingModeButtons();
+  renderDocumentTabs();
   rememberActiveSessionFile(state.fingerprint);
   if (remember) rememberOpenFile(file, state.fileBytes, state.fingerprint).then(renderRecentDocuments);
   buildOutline();
-  await fitTo("width");
+  if (switching && documentTab.fit === "custom") await setScale(documentTab.scale || 1.25);
+  else await fitTo(switching ? documentTab.fit || "width" : "width");
   renderBookmarks();
   renderRecentDocuments();
+  renderDocumentTabs();
+  if (state.splitDocumentKey) renderSplitPane();
   window.dispatchEvent(new Event("daily-pdf-reader:file-opened"));
+}
+
+function saveActiveDocumentSnapshot() {
+  const tab = state.documentTabs.find((item) => item.key === state.activeDocumentKey);
+  if (!tab || !state.file) return;
+  tab.file = state.file;
+  tab.bytes = state.fileBytes;
+  tab.pdf = state.pdf;
+  tab.page = state.currentPage;
+  tab.mode = state.mode;
+  tab.fit = state.fit;
+  tab.scale = state.scale;
+  if (state.meta && state.fingerprint) {
+    state.meta.readingPosition = state.currentPage;
+    saveMeta(false);
+  }
+}
+
+function renderDocumentTabs() {
+  const bar = $("documentTabs");
+  if (!bar) return;
+  bar.replaceChildren();
+  state.documentTabs.forEach((tab) => {
+    const item = document.createElement("div"); item.className = "document-tab";
+    const activate = document.createElement("button"); activate.type = "button"; activate.className = "document-tab-activate";
+    activate.dataset.documentTab = tab.key; activate.setAttribute("role", "tab");
+    activate.setAttribute("aria-selected", String(tab.key === state.activeDocumentKey));
+    activate.classList.toggle("active", tab.key === state.activeDocumentKey);
+    activate.textContent = tab.file?.name || "מסמך PDF"; activate.title = tab.file?.name || "מסמך PDF"; activate.dir = "auto";
+    const close = document.createElement("button"); close.type = "button"; close.className = "document-tab-close";
+    close.dataset.closeDocument = tab.key; close.textContent = "×"; close.title = `סגור ${tab.file?.name || "מסמך"}`; close.setAttribute("aria-label", `סגור כרטיסייה ${tab.file?.name || "מסמך"}`);
+    item.append(activate, close); bar.append(item);
+  });
+  $("splitViewBtn").disabled = !state.pdf;
+  $("splitViewBtn").textContent = $("splitPane").hidden ? "תצוגה מפוצלת" : "סגור תצוגה מפוצלת";
+  renderSplitDocumentOptions();
+}
+
+function syncReadingModeButtons() {
+  document.querySelectorAll("[data-mode]").forEach((button) => button.classList.toggle("active", button.dataset.mode === state.mode));
+}
+
+function switchDocument(key) {
+  state.documentSwitchQueue = state.documentSwitchQueue.catch(() => {}).then(async () => {
+    const target = state.documentTabs.find((tab) => tab.key === key);
+    if (!target || key === state.activeDocumentKey) return;
+    saveActiveDocumentSnapshot();
+    try { await openFile(target.file, { remember: false, switching: true }); }
+    catch (error) { console.warn("Could not switch PDF tab:", error); announce("לא ניתן לעבור למסמך הזה."); }
+  }).catch((error) => { console.warn("Could not switch PDF tab:", error); });
+  return state.documentSwitchQueue;
+}
+
+async function closeDocumentTab(key) {
+  const index = state.documentTabs.findIndex((tab) => tab.key === key);
+  if (index < 0) return;
+  saveActiveDocumentSnapshot();
+  state.documentTabs[index].pdf?.destroy?.();
+  state.documentTabs[index].bytes = null;
+  const wasActive = key === state.activeDocumentKey;
+  state.documentTabs.splice(index, 1);
+  if (state.splitDocumentKey === key || state.documentTabs.length < 2) closeSplitView();
+  if (wasActive) {
+    const next = state.documentTabs[Math.min(index, state.documentTabs.length - 1)];
+    if (next) await switchDocument(next.key);
+    else {
+      state.activeDocumentKey = ""; state.file = null; state.fileBytes = null; state.pdf = null;
+      state.pageCount = 0; state.fingerprint = ""; state.currentPage = 1; state.meta = emptyMeta();
+      state.search = { term: "", hits: [], index: -1 }; state.outline = { items: [], type: "empty", loading: false };
+      disconnectPageObserver(); cancelActivePageRender(); forgetActiveSessionFile();
+      ui.pages.replaceChildren(); ui.emptyState.hidden = false; ui.fileName.textContent = "לא נפתח קובץ";
+      ui.searchInput.value = ""; paintSearchHits(); updateSearchLabel();
+      renderOutline(); renderBookmarks(); updateStatus();
+    }
+  }
+  renderDocumentTabs();
+}
+
+function openSplitView() {
+  $("splitPane").hidden = false;
+  $("documentViewArea").classList.add("split-active");
+  renderDocumentTabs();
+  renderSplitDocumentOptions();
+  if (state.syncSplitPages) state.splitPage = state.currentPage;
+  requestAnimationFrame(() => { fitTo(state.fit); renderSplitPane(); });
+}
+
+function closeSplitView() {
+  state.splitRenderToken += 1;
+  state.splitDocumentKey = "";
+  $("splitPane").hidden = true;
+  $("documentViewArea").classList.remove("split-active");
+  $("splitPageContainer").replaceChildren();
+  renderDocumentTabs();
+  requestAnimationFrame(() => fitTo(state.fit));
+}
+
+function renderSplitDocumentOptions() {
+  const select = $("splitDocumentSelect");
+  if (!select) return;
+  const choices = state.documentTabs.filter((tab) => tab.key !== state.activeDocumentKey);
+  select.replaceChildren();
+  choices.forEach((tab) => {
+    const option = document.createElement("option"); option.value = tab.key; option.textContent = tab.file?.name || "מסמך PDF"; option.dir = "auto";
+    option.selected = tab.key === state.splitDocumentKey; select.append(option);
+  });
+  if (!choices.some((tab) => tab.key === state.splitDocumentKey)) {
+    state.splitDocumentKey = $("splitPane").hidden ? "" : choices[0]?.key || "";
+  }
+  select.value = state.splitDocumentKey;
+  select.hidden = !choices.length;
+  $("splitOpenFile").hidden = choices.length > 0;
+}
+
+async function renderSplitPane() {
+  const token = ++state.splitRenderToken;
+  const tab = state.documentTabs.find((item) => item.key === state.splitDocumentKey);
+  const container = $("splitPageContainer");
+  container.replaceChildren();
+  if (!tab) {
+    const empty = document.createElement("div"); empty.className = "split-empty"; empty.textContent = "פתח PDF נוסף כדי להציג שני מסמכים זה לצד זה.";
+    container.append(empty); $("splitPageLabel").textContent = "—"; return;
+  }
+  try {
+    const pdf = tab.pdf || await pdfjsLib.getDocument({ data: tab.bytes.slice(0), ...PDF_LOAD_OPTIONS }).promise;
+    tab.pdf = pdf;
+    state.splitPage = clamp(state.splitPage, 1, pdf.numPages);
+    const page = await pdf.getPage(state.splitPage);
+    if (token !== state.splitRenderToken) return;
+    const baseViewport = page.getViewport({ scale: 1 });
+    const scale = clamp((container.clientWidth - 28) / baseViewport.width, 0.35, 2.5) * state.splitScale;
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
+    canvas.style.width = `${viewport.width}px`; canvas.style.height = `${viewport.height}px`;
+    canvas.setAttribute("aria-label", `${tab.file.name}, עמוד ${state.splitPage}`);
+    container.append(canvas);
+    await page.render({ canvasContext: context, viewport }).promise;
+    if (token !== state.splitRenderToken) return;
+    $("splitDocumentName").textContent = tab.file.name;
+    $("splitPageLabel").textContent = `עמוד ${state.splitPage} / ${pdf.numPages}`;
+    $("splitPrevPage").disabled = state.splitPage <= 1;
+    $("splitNextPage").disabled = state.splitPage >= pdf.numPages;
+  } catch (error) {
+    if (token !== state.splitRenderToken) return;
+    console.warn("Could not render comparison PDF:", error);
+    const message = document.createElement("div"); message.className = "split-empty"; message.textContent = "לא ניתן להציג את המסמך להשוואה."; container.append(message);
+  }
+}
+
+function moveSplitPage(delta) {
+  state.splitPage += delta;
+  renderSplitPane();
+}
+
+function syncSplitPageFromPrimary() {
+  if (!state.syncSplitPages || !state.splitDocumentKey) return;
+  state.splitPage = state.currentPage;
+  renderSplitPane();
 }
 
 function fingerprintForFile(file) {
@@ -3138,6 +3396,8 @@ async function goToPage(pageNo, options = {}) {
   if (!state.pdf) return;
   const { offset = 0, save = true, scroll = true } = options;
   state.currentPage = clamp(Math.round(pageNo), 1, state.pageCount);
+  saveActiveDocumentSnapshot();
+  syncSplitPageFromPrimary();
   if (save) {
     state.meta.readingPosition = state.currentPage;
     state.meta.readingOffset = clamp(offset, 0, 1);
@@ -3165,6 +3425,8 @@ function onScroll() {
   if (!position.page) return;
   if (position.page !== state.currentPage) {
     state.currentPage = position.page;
+    saveActiveDocumentSnapshot();
+    syncSplitPageFromPrimary();
     rememberRecentPage(position.page, position.offset, false);
     cancelActivePageRender(position.page);
     queueNearbyContent(position.page, state.renderId);
@@ -3378,12 +3640,14 @@ async function fitTo(kind) {
   }
   
   await render();
+  saveActiveDocumentSnapshot();
 }
 
 async function setScale(scale) {
   state.scale = clamp(scale, 0.35, 3.5);
   state.fit = "custom";
   await render();
+  saveActiveDocumentSnapshot();
 }
 
 function normalizeBookStart() {
@@ -4959,8 +5223,9 @@ async function renderRecentDocuments() {
   list.replaceChildren();
   try {
     const files = await listStoredFiles();
+    $("recentDocumentsCount").textContent = String(files.length);
     if (!files.length) {
-      const empty = document.createElement("span"); empty.textContent = "הקבצים נשמרים במכשיר הזה בלבד לאחר פתיחה."; list.append(empty); return;
+      const empty = document.createElement("span"); empty.className = "recent-empty"; empty.textContent = "כאן יופיעו קובצי PDF שפתחת לאחרונה."; list.append(empty); return;
     }
     files.forEach((record) => {
       const button = document.createElement("button"); button.type = "button"; button.className = "recent-document";
@@ -4969,10 +5234,21 @@ async function renderRecentDocuments() {
       const details = document.createElement("small"); details.textContent = `${(record.size / (1024 * 1024)).toFixed(1)} MB · ${new Date(record.updatedAt).toLocaleDateString("he-IL")}`;
       button.append(name, details);
       button.addEventListener("click", async () => {
+        button.disabled = true;
         try {
-          const file = new File([record.bytes], record.name, { type: record.type || "application/pdf", lastModified: record.lastModified || Date.now() });
+          const bytes = record.bytes instanceof ArrayBuffer
+            ? record.bytes
+            : ArrayBuffer.isView(record.bytes)
+              ? record.bytes.buffer.slice(record.bytes.byteOffset, record.bytes.byteOffset + record.bytes.byteLength)
+              : await record.bytes?.arrayBuffer?.();
+          if (!bytes?.byteLength) throw new Error("Stored PDF data is unavailable");
+          const file = new File([bytes], record.name, { type: record.type || "application/pdf", lastModified: record.lastModified || Date.now() });
           await openFile(file);
-        } catch (error) { console.warn("Could not open recent PDF:", error); announce("לא ניתן לפתוח את הקובץ האחרון. אפשר לבחור אותו מחדש."); }
+          list.hidden = true;
+          $("recentDocumentsToggle").setAttribute("aria-expanded", "false");
+          $("recentDocumentsToggle").querySelector(".recent-documents-caret").textContent = "▾";
+        } catch (error) { console.warn("Could not open recent PDF:", error); announce("לא ניתן לפתוח את הקובץ האחרון. ייתכן שהנתונים המקומיים אינם זמינים."); }
+        finally { button.disabled = false; }
       });
       list.append(button);
     });

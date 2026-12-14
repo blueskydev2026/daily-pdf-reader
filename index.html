@@ -125,7 +125,7 @@
         <span><span class="drop-icon"><svg><use href="#icon-file-plus"></use></svg></span> פתח או גרור PDF לכאן</span>
         <small>הסימניות, ההדגשות והמיקום נשמרים בדפדפן</small>
       </label>
-      <input id="fileInput" type="file" accept="application/pdf,.pdf">
+      <input id="fileInput" type="file" accept="application/pdf,.pdf" multiple>
 
       <section class="panel nav-panel">
         <div class="panel-title"><span class="panel-icon"><svg><use href="#icon-navigation"></use></svg></span> ניווט</div>
@@ -244,6 +244,7 @@
 
     <main class="workspace">
       <header class="toolbar">
+        <div class="tool-group document-actions"><button id="splitViewBtn" type="button" title="הצג מסמך נוסף לצד המסמך הנוכחי" disabled>תצוגה מפוצלת</button></div>
         <div class="tool-group">
           <button id="toggleSidebar" title="הצג או הסתר את סרגל הצד" aria-label="הצג או הסתר סרגל צד">☰</button>
           <div class="segmented fit-segmented" aria-label="התאמת תצוגה">
@@ -299,6 +300,9 @@
         </div>
       </header>
 
+      <div class="document-tabs" id="documentTabs" role="tablist" aria-label="מסמכים פתוחים"></div>
+
+      <div class="document-view-area" id="documentViewArea">
       <div class="reader" id="reader">
         <div class="empty-state" id="emptyState">
           <strong>קורא PDF עברי, מהיר ונוח לשימוש יומיומי</strong>
@@ -308,8 +312,27 @@
             <button type="button" class="empty-action" id="emptyTourGuide">סיור קצר</button>
           </div>
         </div>
-        <section class="recent-documents" aria-label="מסמכים אחרונים"><strong>מסמכים אחרונים</strong><div id="recentDocuments" class="recent-document-list"><span>המסמכים נשמרים במכשיר הזה בלבד.</span></div></section>
+        <section class="recent-documents" aria-label="מסמכים אחרונים">
+          <button type="button" id="recentDocumentsToggle" aria-expanded="false">מסמכים אחרונים <small id="recentDocumentsCount">0</small> <span class="recent-documents-caret" aria-hidden="true">▾</span></button>
+          <div id="recentDocuments" class="recent-document-list" hidden><span>המסמכים נשמרים במכשיר הזה בלבד.</span></div>
+        </section>
         <div class="pages" id="pages"></div>
+      </div>
+      <section class="split-pane" id="splitPane" aria-label="מסמך להשוואה" hidden>
+        <header class="split-pane-toolbar">
+          <select id="splitDocumentSelect" aria-label="בחר מסמך להצגה לצד המסמך הנוכחי"></select>
+          <label class="split-open-file" for="fileInput" id="splitOpenFile">פתח PDF להשוואה</label>
+          <button type="button" id="splitSyncBtn" aria-pressed="true" title="סנכרן מעבר בין עמודים">סנכרון עמודים: פעיל</button>
+          <button type="button" id="splitPrevPage" aria-label="עמוד קודם במסמך השני">‹</button>
+          <span id="splitPageLabel">עמוד 1</span>
+          <button type="button" id="splitNextPage" aria-label="עמוד הבא במסמך השני">›</button>
+          <button type="button" id="splitZoomOut" aria-label="הקטן תצוגת מסמך שני">−</button>
+          <button type="button" id="splitZoomIn" aria-label="הגדל תצוגת מסמך שני">+</button>
+          <button type="button" id="closeSplitView" aria-label="סגור תצוגה מפוצלת" title="סגור תצוגה מפוצלת">×</button>
+        </header>
+        <div class="split-document-name" id="splitDocumentName"></div>
+        <div class="split-page-container" id="splitPageContainer"></div>
+      </section>
       </div>
     </main>
   </div>

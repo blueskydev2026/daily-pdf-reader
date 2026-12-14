@@ -1,4 +1,4 @@
-const CACHE_NAME = "daily-pdf-reader-v30";
+const CACHE_NAME = "daily-pdf-reader-v31";
 
 const APP_SHELL = [
   "./",
