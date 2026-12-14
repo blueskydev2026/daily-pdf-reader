@@ -105,7 +105,6 @@ function emptyMeta() {
     highlights: [],
     fields: [],
     signatures: [],
-    notes: [],
     readingPosition: 1,
     readingOffset: 0,
     savedReadingPosition: null,
@@ -360,8 +359,6 @@ function wireEvents() {
     updateSearchLabel();
     goToSearchHit(index).then(paintSearchHits);
   });
-  $("addNoteToNotebook")?.addEventListener("click", addSearchHitToNotebook);
-  $("exportNotebook")?.addEventListener("click", exportNotebook);
   $("nextResult").addEventListener("click", () => moveSearch(1));
   $("prevResult").addEventListener("click", () => moveSearch(-1));
 
@@ -429,7 +426,6 @@ function wireEvents() {
   });
 
   ui.reader.addEventListener("scroll", onScroll, { passive: true });
-  ui.reader.addEventListener("click", openFileFromEmptyReader);
   syncSinglePageWheel();
   ui.reader.addEventListener("pointerdown", startReaderPan);
   ui.reader.addEventListener("pointermove", moveReaderPan);
@@ -855,13 +851,6 @@ async function openFileFromHandle(fileHandle) {
   }
 }
 
-function openFileFromEmptyReader(event) {
-  if (state.pdf || event.defaultPrevented || event.button !== 0) return;
-  if (event.target.closest("button, input, textarea, select, a, [contenteditable='true']")) return;
-  ui.fileInput.value = "";
-  ui.fileInput.click();
-}
-
 function isPdfFile(file) {
   return file?.type === "application/pdf" || /\.pdf$/i.test(file?.name || "");
 }
@@ -892,7 +881,6 @@ async function openFile(file, options = {}) {
   buildOutline();
   await fitTo("width");
   renderBookmarks();
-  renderNotebook();
   renderRecentDocuments();
   window.dispatchEvent(new Event("daily-pdf-reader:file-opened"));
 }
@@ -2321,7 +2309,6 @@ function renderSearchResults() {
       empty.textContent = "לא נמצאו תוצאות.";
       list.append(empty);
     }
-    renderNotebook();
     return;
   }
   state.search.hits.slice(0, 80).forEach((hit, index) => {
@@ -2333,14 +2320,7 @@ function renderSearchResults() {
     jump.textContent = `עמוד ${hit.page} · ${hit.snippet || state.search.term}`;
     jump.dir = "auto";
     jump.title = `קפוץ לתוצאה בעמוד ${hit.page}`;
-    const save = document.createElement("button");
-    save.type = "button";
-    save.className = "search-save-note";
-    save.textContent = "＋";
-    save.title = "שמור קטע למחברת";
-    save.setAttribute("aria-label", "שמור קטע למחברת");
-    save.addEventListener("click", () => { state.search.index = index; addSearchHitToNotebook(); });
-    row.append(jump, save);
+    row.append(jump);
     list.append(row);
   });
   if (state.search.hits.length > 80) {
@@ -2349,45 +2329,6 @@ function renderSearchResults() {
     more.textContent = `מוצגות 80 מתוך ${state.search.hits.length} תוצאות. אפשר לעבור ביניהן בחצים.`;
     list.append(more);
   }
-  renderNotebook();
-}
-
-function addSearchHitToNotebook() {
-  const hit = state.search.hits[state.search.index];
-  if (!hit || !state.fingerprint) return;
-  const key = `${hit.page}:${hit.snippet}`;
-  if (state.meta.notes.some((note) => `${note.page}:${note.text}` === key)) return;
-  state.meta.notes.push({ id: crypto.randomUUID(), page: hit.page, text: hit.snippet || state.search.term, createdAt: Date.now() });
-  saveMeta();
-  renderNotebook();
-}
-
-function renderNotebook() {
-  const list = $("notebookList");
-  if (!list) return;
-  list.replaceChildren();
-  const notes = state.meta.notes || [];
-  $("exportNotebook").disabled = !notes.length;
-  $("addNoteToNotebook").disabled = !state.search.hits.length;
-  if (!notes.length) {
-    const empty = document.createElement("div"); empty.className = "outline-empty";
-    empty.textContent = "שמור קטעים חשובים מתוך תוצאות החיפוש."; list.append(empty); return;
-  }
-  notes.forEach((note) => {
-    const row = document.createElement("div"); row.className = "notebook-item";
-    const jump = document.createElement("button"); jump.type = "button"; jump.textContent = `עמוד ${note.page} · ${note.text}`;
-    jump.dir = "auto";
-    jump.addEventListener("click", () => goToPage(note.page));
-    const remove = document.createElement("button"); remove.type = "button"; remove.textContent = "×"; remove.title = "הסר מהמחברת"; remove.setAttribute("aria-label", "הסר קטע מהמחברת");
-    remove.addEventListener("click", () => { state.meta.notes = state.meta.notes.filter((item) => item.id !== note.id); saveMeta(); renderNotebook(); });
-    row.append(jump, remove); list.append(row);
-  });
-}
-
-function exportNotebook() {
-  if (!state.meta.notes?.length) return;
-  const content = `\uFEFF${[`מחברת: ${state.file?.name || "מסמך"}`, "", ...state.meta.notes.map((note) => `עמוד ${note.page}\n${note.text}\n`)].join("\n")}`;
-  downloadBlob(new Blob([content], { type: "text/plain;charset=utf-8" }), `${baseName()}-notes.txt`);
 }
 
 async function goToSearchHit(index) {
@@ -4842,7 +4783,6 @@ function normalizeMeta(meta) {
     highlights: Array.isArray(meta.highlights) ? meta.highlights : [],
     fields: Array.isArray(meta.fields) ? meta.fields : [],
     signatures: Array.isArray(meta.signatures) ? meta.signatures : [],
-    notes: Array.isArray(meta.notes) ? meta.notes.filter((note) => note && Number(note.page) > 0 && typeof note.text === "string").slice(0, 500) : [],
     readingPosition: Number.isFinite(Number(meta.readingPosition)) ? Number(meta.readingPosition) : 1,
     readingOffset: Number.isFinite(Number(meta.readingOffset)) ? clamp(Number(meta.readingOffset), 0, 1) : 0,
     savedReadingPosition: Number.isFinite(Number(meta.savedReadingPosition)) ? Number(meta.savedReadingPosition) : null,
