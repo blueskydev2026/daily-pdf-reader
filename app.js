@@ -14,7 +14,7 @@ const PDF_LOAD_OPTIONS = {
 };
 const SESSION_FILE_KEY = "daily-pdf-reader:active-file";
 const TIP_KEY = "daily-pdf-reader:tips-v1";
-const RATING_KEY = "daily-pdf-reader:rating-v1";
+const RATING_KEY = "daily-pdf-reader:rating-v2";
 const QUICK_TIPS = [
   ["חיפוש בתוך המסמך", "פתחו את החיפוש בסרגל הצד כדי לאתר מילה ולעבור בין התוצאות."],
   ["שמרו את המקום", "סימנייה או שמירת מיקום עוזרות לחזור בדיוק לנקודה שבה עצרתם."],
