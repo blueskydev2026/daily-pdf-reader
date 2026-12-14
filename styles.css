@@ -1005,11 +1005,12 @@ summary.panel-title::-webkit-details-marker {
 
 .workspace {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
 }
+.workspace.has-tabs { grid-template-rows: auto auto minmax(0, 1fr); }
 
 .toolbar {
   position: sticky;
@@ -1712,8 +1713,10 @@ summary.panel-title::-webkit-details-marker {
   inset: 0;
   display: grid;
   place-content: center;
-  gap: 10px;
-  padding: 24px;
+  justify-items: center;
+  gap: 12px;
+  overflow: auto;
+  padding: clamp(18px, 4vh, 36px) 20px calc(24px + env(safe-area-inset-bottom, 0px));
   text-align: center;
   color: var(--muted);
 }
@@ -1722,20 +1725,22 @@ summary.panel-title::-webkit-details-marker {
   display: none;
 }
 
-.empty-state strong {
+.empty-state > strong {
   color: var(--ink);
   font-size: clamp(24px, 4vw, 44px);
 }
 
-.recent-documents { position: relative; z-index: 5; display: grid; gap: 8px; width: min(560px, 90vw); margin: 22px auto 0; text-align: right; color: var(--ink); }
+.recent-documents { display: grid; gap: 8px; width: min(560px, 100%); margin: 6px auto 0; text-align: right; color: var(--ink); }
 .recent-documents.is-hidden { display: none; }
-.recent-documents > button { justify-self: center; min-width: 210px; color: var(--accent-strong); font-weight: 700; }
-.recent-document-list { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); max-height: min(32vh, 220px); overflow: auto; padding: 7px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.98); box-shadow: 0 12px 30px rgba(20,28,45,.14); }
+.recent-documents > button { justify-self: center; min-width: min(260px, 100%); color: var(--accent-strong); font-weight: 700; }
+.recent-document-list { grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: min(30vh, 210px); overflow: auto; padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.98); box-shadow: 0 12px 30px rgba(20,28,45,.14); }
 .recent-document-list[hidden] { display: none; }
 .recent-empty { grid-column: 1 / -1; padding: 8px; color: var(--muted); font-size: 13px; text-align: center; }
-.recent-document { display: grid; gap: 3px; min-width: 0; padding: 9px 11px; text-align: right; }
-.recent-document strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recent-document small { color: var(--muted); font-size: 11px; }
+.recent-document { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; min-height: 38px; padding: 6px 10px; border: 0; border-bottom: 1px solid #edf0f4; border-radius: 6px; background: transparent; text-align: right; }
+.recent-document:last-child { border-bottom-color: transparent; }
+.recent-document:hover { background: var(--accent-soft); }
+.recent-document strong { display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; font-size: 13px; font-weight: 600; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.recent-document small { flex: 0 0 auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
 
 .document-tabs { display: flex; align-items: stretch; gap: 5px; min-width: 0; overflow-x: auto; padding: 7px 12px 0; background: #f0f3f6; border-bottom: 1px solid var(--line); }
 .document-tabs:empty { display: none; }
@@ -2111,6 +2116,11 @@ dialog::backdrop {
     min-width: 0;
   }
 
+  .empty-state { gap: 9px; padding: 14px 16px calc(104px + env(safe-area-inset-bottom, 0px)); }
+  .empty-state > strong { max-width: 18ch; font-size: clamp(23px, 5vw, 32px); line-height: 1.2; }
+  .empty-state > span { max-width: 48ch; font-size: 14px; line-height: 1.5; }
+  .recent-documents { margin-top: 4px; }
+
   .toolbar {
     flex-wrap: nowrap;
     justify-content: flex-start;
@@ -2399,6 +2409,39 @@ dialog::backdrop {
   .outline-list {
     max-height: min(34dvh, 260px);
   }
+}
+
+@media (max-height: 480px) {
+  .empty-state {
+    gap: 6px;
+    padding: 8px 14px;
+  }
+
+  .empty-state > strong {
+    max-width: 30ch;
+    font-size: clamp(20px, 6vh, 30px);
+    line-height: 1.15;
+  }
+
+  .empty-state > span {
+    max-width: 62ch;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  .empty-actions {
+    gap: 8px;
+    margin-top: 2px;
+  }
+
+  .empty-action,
+  .empty-actions button {
+    min-width: 136px;
+    min-height: 34px;
+  }
+
+  .recent-documents { margin-top: 0; }
+  .recent-documents > button { min-height: 34px; }
 }
 
 @media (max-width: 480px) {

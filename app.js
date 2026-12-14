@@ -1014,6 +1014,7 @@ function renderDocumentTabs() {
     close.dataset.closeDocument = tab.key; close.textContent = "×"; close.title = `סגור ${tab.file?.name || "מסמך"}`; close.setAttribute("aria-label", `סגור כרטיסייה ${tab.file?.name || "מסמך"}`);
     item.append(activate, close); bar.append(item);
   });
+  document.querySelector(".workspace")?.classList.toggle("has-tabs", state.documentTabs.length > 0);
   $("splitViewBtn").disabled = !state.pdf;
   $("splitViewBtn").textContent = $("splitPane").hidden ? "תצוגה מפוצלת" : "סגור תצוגה מפוצלת";
   renderSplitDocumentOptions();

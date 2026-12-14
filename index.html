@@ -311,11 +311,11 @@
             <label class="empty-action primary" for="fileInput">פתח PDF</label>
             <button type="button" class="empty-action" id="emptyTourGuide">סיור קצר</button>
           </div>
+          <section class="recent-documents" aria-label="מסמכים אחרונים">
+            <button type="button" id="recentDocumentsToggle" aria-expanded="false">מסמכים אחרונים <small id="recentDocumentsCount">0</small> <span class="recent-documents-caret" aria-hidden="true">▾</span></button>
+            <div id="recentDocuments" class="recent-document-list" hidden><span>המסמכים נשמרים במכשיר הזה בלבד.</span></div>
+          </section>
         </div>
-        <section class="recent-documents" aria-label="מסמכים אחרונים">
-          <button type="button" id="recentDocumentsToggle" aria-expanded="false">מסמכים אחרונים <small id="recentDocumentsCount">0</small> <span class="recent-documents-caret" aria-hidden="true">▾</span></button>
-          <div id="recentDocuments" class="recent-document-list" hidden><span>המסמכים נשמרים במכשיר הזה בלבד.</span></div>
-        </section>
         <div class="pages" id="pages"></div>
       </div>
       <section class="split-pane" id="splitPane" aria-label="מסמך להשוואה" hidden>
